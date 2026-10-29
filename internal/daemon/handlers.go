@@ -163,6 +163,9 @@ func (d *Daemon) handle(ctx context.Context, op ipc.Op, payload json.RawMessage)
 		if err := json.Unmarshal(payload, &req); err != nil {
 			return nil, err
 		}
+		if req.Extend {
+			return d.ExtendKeepAwake(req.For.D(), time.Now())
+		}
 		return d.KeepAwake(req.For.D(), time.Now())
 
 	case ipc.OpPause:

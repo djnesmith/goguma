@@ -225,6 +225,11 @@ enum Theme {
         /// call site even though they now resolve to the same value.
         static let emberFill = ember
 
+        /// The Keep Awake countdown: `StatusItem.holdingInk`'s hue, so it reads
+        /// as the same "awake" signal as the menu bar glyph, shaded per
+        /// appearance to reach 4.5:1 on the bordered button.
+        static let awakeCountdown = adaptive(light: 0x8E4D16, dark: 0xE7A062)
+
         /// A wake deliberately withheld.
         ///
         /// `warning`, deliberately **not** `danger`. "Held back, battery too
@@ -407,6 +412,9 @@ enum Theme {
         static let counter = Font.system(
             size: Size.emphasised, weight: .regular, design: .monospaced
         )
+        /// The Keep Awake countdown in the Stop button. Ticks, so mono digits.
+        static let countdown = Font.system(size: Size.emphasised, weight: .medium)
+            .monospacedDigit()
         /// Durations and numbers in tables.
         static let tabularSmall = Font.system(
             size: Size.caption, weight: .regular, design: .monospaced

@@ -202,11 +202,13 @@ type SkipNextReq struct {
 // KeepAwakeReq asks for a manual keep-awake window: sleep held off for a
 // fixed period regardless of whether any job is running.
 //
-// Asking again while one is open replaces it rather than extending it: the
-// user is stating a new deadline from now, not adding to an old one.
+// Asking again while one is open replaces it, unless Extend is set: then For
+// is added to the current deadline, or runs from now if nothing is open.
 type KeepAwakeReq struct {
-	// Duration is how long to stay awake. Zero or negative cancels.
-	For model.Duration `json:"for"`
+	// Duration is how long to stay awake. Zero or negative cancels, or is
+	// refused when Extend is set.
+	For    model.Duration `json:"for"`
+	Extend bool           `json:"extend,omitempty"`
 }
 
 // KeepAwakeResp reports the window that is actually in force, which is not

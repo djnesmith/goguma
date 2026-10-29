@@ -833,10 +833,10 @@ struct PopoverView: View {
         // Same wrapping guard as the footer, applied to the whole grid.
         //
         // These cells are half the popover wide and their labels are short, so
-        // they had room at the default text size — but "Stop · 1h 04m" is the
-        // longest string on the surface and it grows with the user's text size
-        // like everything else. One line, and shrink a little before giving up,
-        // which a bordered button has the padding to absorb.
+        // they had room at the default text size, but labels grow with the
+        // user's text size like everything else. One line, and shrink a little
+        // before giving up, which a bordered button has the padding to absorb.
+        // The Keep Awake countdown opts out so its digits keep one size.
         .lineLimit(1)
         .minimumScaleFactor(0.75)
     }
@@ -917,19 +917,41 @@ struct PopoverView: View {
     @ViewBuilder
     private var keepAwakeControl: some View {
         if let until = store.status?.keepAwakeUntil.meaningful {
-            Button {
-                store.perform("Released the manual hold.") { client in
-                    _ = try await client.keepAwake(for: .zero)
+            HStack(spacing: Theme.Space.xs) {
+                Button {
+                    store.perform("Released the manual hold.") { client in
+                        _ = try await client.keepAwake(for: .zero)
+                    }
+                } label: {
+                    HStack(spacing: Theme.Space.xs) {
+                        Text("Stop")
+                        // Sized to the widest value, so "Stop" and the digits
+                        // stay put as they tick.
+                        ZStack(alignment: .trailing) {
+                            Text("00:00:00").hidden()
+                            Text(WGDuration(seconds: max(0, until.timeIntervalSince(store.now))).clockString)
+                                .foregroundStyle(Theme.Colors.awakeCountdown)
+                                .opacity(store.isPerformingAction ? 0.5 : 1)
+                        }
+                        .font(Theme.Typography.countdown)
+                        .fixedSize()
+                    }
+                    .minimumScaleFactor(1)
+                    .frame(maxWidth: .infinity)
                 }
-            } label: {
-                Label(
-                    "Stop · \(Format.gap(until, from: store.now))",
-                    systemImage: Theme.Icon.keepAwake
-                )
-                .frame(maxWidth: .infinity)
+                .accessibilityLabel(
+                    "Stop, \(WGDuration(seconds: max(0, until.timeIntervalSince(store.now))).displayString) left")
+                .help("End the manual hold and let the Mac sleep normally.")
+
+                Button {
+                    showKeepAwakeMenu(extend: true)
+                } label: {
+                    Image(systemName: "plus")
+                }
+                .accessibilityLabel("Add time")
+                .help("Add time to the manual hold.")
             }
             .disabled(store.isPerformingAction)
-            .help("End the manual hold and let the Mac sleep normally.")
         } else {
             // A plain Button with a real AppKit menu, not SwiftUI's `Menu`.
             //
@@ -976,12 +998,12 @@ struct PopoverView: View {
             + "Keep Awake ends or this is unchecked.")
     }
 
-    /// Pops the duration list at the pointer.
-    private func showKeepAwakeMenu() {
+    /// Pops the duration list at the pointer, to start a hold or add to one.
+    private func showKeepAwakeMenu(extend: Bool = false) {
         let menu = NSMenu()
         for choice in Self.keepAwakeChoices {
             let item = NSMenuItem(
-                title: choice.displayString, action: nil, keyEquivalent: ""
+                title: (extend ? "+" : "") + choice.displayString, action: nil, keyEquivalent: ""
             )
             item.target = KeepAwakeMenuTarget.shared
             item.action = #selector(KeepAwakeMenuTarget.pick(_:))
@@ -989,7 +1011,7 @@ struct PopoverView: View {
             menu.addItem(item)
         }
         KeepAwakeMenuTarget.shared.onPick = { seconds in
-            keepAwake(WGDuration(seconds: seconds))
+            keepAwake(WGDuration(seconds: seconds), extend: extend)
         }
         menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
     }
@@ -999,11 +1021,12 @@ struct PopoverView: View {
         900, 1800, 3600, 7200, 14400,
     ].map { WGDuration(seconds: $0) }
 
-    private func keepAwake(_ duration: WGDuration) {
+    private func keepAwake(_ duration: WGDuration, extend: Bool = false) {
         store.performReporting { client in
-            let response = try await client.keepAwake(for: duration)
+            let response = try await client.keepAwake(for: duration, extend: extend)
             guard let until = response.until?.date else { return "Staying awake." }
-            let suffix = response.clamped ? " (adjusted to the allowed range)" : ""
+            let suffix = !response.clamped ? ""
+                : extend ? " (capped at 12 hours from now)" : " (adjusted to the allowed range)"
             return "Awake until \(Format.clock(until))" + suffix
         }
     }

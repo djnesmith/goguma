@@ -103,3 +103,12 @@ Popover checkbox "Keep the screen awake too" (setting `keep_display_awake`, off 
 - Commits: `07828fa`
 - Files: `.gitignore`
 - Check: `git ls-files site/.wrangler` prints nothing after the merge. If it lists files, `git rm --cached` them.
+
+## 13. Add time to Keep Awake
+
+`goguma awake +30m` adds to the current window (or starts one from now); plain `goguma awake 30m` still replaces it. The total is clamped to 12h from now, and the CLI says so. While Keep Awake runs, a "+" button beside Stop pops the same duration list as Keep Awake (`keepAwakeChoices`), each item adding that much (up to 12h). The Stop button shows a steady countdown: 15pt monospaced digits in a fixed width, coloured `awakeCountdown`: the menu bar's holding hue (`holdingInk`), shaded per appearance to reach 4.5:1 on the button (light `#8E4D16`, dark `#E7A062`). Sent as `extend` on the `keep_awake` request; `status --json` is unchanged.
+
+- Commits: the one that adds this entry (`git log -S ExtendKeepAwake --oneline`)
+- Files: `internal/daemon/keepawake.go`, `handlers.go`, `internal/ipc/protocol.go`, `internal/cli/awake.go`, `awake_test.go`, `macos/Sources/GogumaUI/Model/Models.swift`, `IPC/DaemonClient.swift`, `Views/PopoverView.swift`, `Theme.swift`
+- Restart the daemon after installing: an old daemon ignores `extend`, so `+30m` replaces the window instead. If launchd then refuses the new binary (`last exit reason = OS_REASON_CODESIGNING` in `launchctl print gui/$UID/glass.goguma.daemon`), `launchctl bootout` and `bootstrap` the agent plist again.
+- Check: `go test ./internal/daemon/ -run TestExtendKeepAwake` and `go test ./internal/cli/ -run TestParseAwakeArg`. By hand: `goguma awake 1m`, then `goguma awake +2m`; `goguma status --json` shows `keep_awake_until` 3m from the first call. In the popover, "+" lists the same durations as Keep Awake, prefixed "+", and picking one moves the deadline by that much; the countdown ticks without the button or the digits moving.

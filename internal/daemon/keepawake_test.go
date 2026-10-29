@@ -1,10 +1,14 @@
 package daemon
 
 import (
+	"context"
+	"encoding/json"
+	"math"
 	"testing"
 	"time"
 
 	"github.com/junnam586/goguma/internal/config"
+	"github.com/junnam586/goguma/internal/ipc"
 	"github.com/junnam586/goguma/internal/model"
 	"github.com/junnam586/goguma/internal/power"
 	"github.com/junnam586/goguma/internal/schedule"
@@ -225,6 +229,105 @@ func TestKeepAwakeClampsBothEnds(t *testing.T) {
 	}
 	d.releaseKeepAwake(now)
 	d.bg.Wait()
+}
+
+func TestExtendKeepAwake(t *testing.T) {
+	now := time.Date(2026, 8, 5, 14, 0, 0, 0, time.UTC)
+
+	t.Run("adds to the open window", func(t *testing.T) {
+		d, plat := keepAwakeDaemon(t)
+		if _, err := d.KeepAwake(time.Hour, now); err != nil {
+			t.Fatal(err)
+		}
+		later := now.Add(10 * time.Minute)
+		resp, err := d.ExtendKeepAwake(30*time.Minute, later)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := now.Add(90 * time.Minute); !resp.Until.Equal(want) || resp.Clamped {
+			t.Errorf("until = %s clamped = %v, want %s unclamped", resp.Until, resp.Clamped, want)
+		}
+		if n := len(d.holds); n != 1 {
+			t.Errorf("holding %d windows, want 1", n)
+		}
+		if plat.assertions[0].released != 1 {
+			t.Error("the extended window's old idle assertion was not released")
+		}
+		d.releaseKeepAwake(later)
+		d.bg.Wait()
+	})
+
+	t.Run("starts one when none is open", func(t *testing.T) {
+		d, _ := keepAwakeDaemon(t)
+		resp, err := d.ExtendKeepAwake(30*time.Minute, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := now.Add(30 * time.Minute); !resp.Until.Equal(want) {
+			t.Errorf("until = %s, want %s", resp.Until, want)
+		}
+		d.releaseKeepAwake(now)
+		d.bg.Wait()
+	})
+
+	t.Run("clamps the total to the ceiling from now", func(t *testing.T) {
+		d, _ := keepAwakeDaemon(t)
+		if _, err := d.KeepAwake(11*time.Hour, now); err != nil {
+			t.Fatal(err)
+		}
+		resp, err := d.ExtendKeepAwake(2*time.Hour, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := now.Add(MaxKeepAwake); !resp.Until.Equal(want) || !resp.Clamped {
+			t.Errorf("until = %s clamped = %v, want %s clamped", resp.Until, resp.Clamped, want)
+		}
+		d.releaseKeepAwake(now)
+		d.bg.Wait()
+	})
+
+	t.Run("a huge amount clamps instead of overflowing into a cancel", func(t *testing.T) {
+		d, _ := keepAwakeDaemon(t)
+		if _, err := d.KeepAwake(time.Hour, now); err != nil {
+			t.Fatal(err)
+		}
+		resp, err := d.ExtendKeepAwake(time.Duration(math.MaxInt64), now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !resp.Active || !resp.Until.Equal(now.Add(MaxKeepAwake)) || !resp.Clamped {
+			t.Errorf("got %+v, want active until %s, clamped", resp, now.Add(MaxKeepAwake))
+		}
+		d.releaseKeepAwake(now)
+		d.bg.Wait()
+	})
+
+	t.Run("the extend flag reaches it over IPC", func(t *testing.T) {
+		d, _ := keepAwakeDaemon(t)
+		if _, err := d.KeepAwake(time.Hour, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		payload, _ := json.Marshal(ipc.KeepAwakeReq{For: model.Duration(30 * time.Minute), Extend: true})
+		out, err := d.handle(context.Background(), ipc.OpKeepAwake, payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if left := time.Until(*out.(ipc.KeepAwakeResp).Until); left < 89*time.Minute {
+			t.Errorf("window has %s left, want about 90m", left)
+		}
+		d.releaseKeepAwake(time.Now())
+		d.bg.Wait()
+	})
+
+	t.Run("refuses a non-positive amount", func(t *testing.T) {
+		d, _ := keepAwakeDaemon(t)
+		if _, err := d.ExtendKeepAwake(0, now); err == nil {
+			t.Error("extending by zero succeeded, want an error")
+		}
+		if n := len(d.holds); n != 0 {
+			t.Errorf("%d holds opened", n)
+		}
+	})
 }
 
 // TestKeepAwakeIsNeverRecordedAsARun is the correctness requirement that

@@ -184,11 +184,12 @@ extension DaemonClient {
     }
 
     /// Holds sleep off for `duration` regardless of any job. A non-positive
-    /// duration cancels an active hold.
-    func keepAwake(for duration: WGDuration) async throws -> KeepAwakeResponse {
+    /// duration cancels an active hold. `extend` adds to the current window
+    /// instead.
+    func keepAwake(for duration: WGDuration, extend: Bool = false) async throws -> KeepAwakeResponse {
         try await call(
             .keepAwake,
-            payload: KeepAwakeRequest(for: duration),
+            payload: KeepAwakeRequest(for: duration, extend: extend),
             expecting: KeepAwakeResponse.self
         )
     }

@@ -1378,8 +1378,13 @@ struct MatchTestPayload: Encodable, Sendable {
 
 struct KeepAwakeRequest: Encodable, Sendable {
     var duration: WGDuration
-    init(for duration: WGDuration) { self.duration = duration }
-    enum CodingKeys: String, CodingKey { case duration = "for" }
+    /// Add to the current window instead of replacing it.
+    var extend: Bool
+    init(for duration: WGDuration, extend: Bool = false) {
+        self.duration = duration
+        self.extend = extend
+    }
+    enum CodingKeys: String, CodingKey { case duration = "for", extend }
 }
 
 struct KeepAwakeResponse: Decodable, Sendable {
