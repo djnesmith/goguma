@@ -236,17 +236,15 @@ func (d *Daemon) handle(ctx context.Context, op ipc.Op, payload json.RawMessage)
 
 // Status assembles the full daemon snapshot.
 func (d *Daemon) Status() model.Status {
-	// Read before the snapshot lock below, not inside it. agentSessions prunes
-	// sightings that have gone quiet, so it takes the write lock, and
-	// sync.RWMutex is not reentrant: calling it under the RLock deadlocks the
-	// daemon on the first status request.
-	agents := d.agentSessions(time.Now())
-
-	d.mu.RLock()
-	defer d.mu.RUnlock()
+	// Prune sightings and snapshot holds under one lock. Reading them in two
+	// passes could list an agent in both after a report promotes its sighting
+	// to a real hold between those passes.
+	d.mu.Lock()
+	defer d.mu.Unlock()
 
 	st := model.Status{
-		AgentSessions:   agents,
+		AgentSessions:   d.agentSessionsLocked(time.Now()),
+		Capabilities:    []string{model.CapabilityKeepAwakeExtend, model.CapabilityKeepDisplayAwake},
 		SchemaVersion:   1,
 		DaemonRunning:   true,
 		DaemonVersion:   d.version,

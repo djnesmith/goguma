@@ -896,17 +896,6 @@ func (d *Daemon) webhookURL() string {
 	return d.cfg.WebhookURL
 }
 
-// agentHooksEnabled reports whether agent-reported holds are being honoured.
-//
-// Read live rather than captured at startup: the setting is changed while the
-// daemon is running, and the whole point of the check in StartRun is to take
-// effect for agents that are mid-session at the moment it flips.
-func (d *Daemon) agentHooksEnabled() bool {
-	d.mu.RLock()
-	defer d.mu.RUnlock()
-	return d.cfg.AgentHooks
-}
-
 func (d *Daemon) event(e store.Event) {
 	d.mu.RLock()
 	maxBytes := d.cfg.EventLogMaxBytes

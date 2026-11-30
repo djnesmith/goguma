@@ -943,13 +943,17 @@ struct PopoverView: View {
                     "Stop, \(WGDuration(seconds: max(0, until.timeIntervalSince(store.now))).displayString) left")
                 .help("End the manual hold and let the Mac sleep normally.")
 
-                Button {
-                    showKeepAwakeMenu(extend: true)
-                } label: {
-                    Image(systemName: "plus")
+                if !store.connection.blocksContent,
+                    store.status?.capabilities.contains("keep_awake_extend") == true
+                {
+                    Button {
+                        showKeepAwakeMenu(extend: true)
+                    } label: {
+                        Image(systemName: "plus")
+                    }
+                    .accessibilityLabel("Add time")
+                    .help("Add time to the manual hold.")
                 }
-                .accessibilityLabel("Add time")
-                .help("Add time to the manual hold.")
             }
             .disabled(store.isPerformingAction)
         } else {
@@ -976,26 +980,30 @@ struct PopoverView: View {
         }
     }
 
-    /// Beneath the grid, and always shown rather than only during a hold, so it
-    /// can be set beforehand and flipped while a hold runs. The daemon applies
-    /// it to the running hold at once.
+    /// Shown only when the connected daemon advertises the setting. Older
+    /// daemons may still return a config, but would reject this write.
+    @ViewBuilder
     private var keepDisplayToggle: some View {
-        Toggle(
-            "Keep the screen awake too",
-            isOn: Binding(
-                get: { store.config?.keepDisplayAwake ?? false },
-                set: { on in
-                    Task { await store.writeConfig(key: "keep_display_awake", value: on ? "on" : "off") }
-                }
+        if !store.connection.blocksContent,
+            store.status?.capabilities.contains("keep_display_awake") == true
+        {
+            Toggle(
+                "Keep the screen awake too",
+                isOn: Binding(
+                    get: { store.config?.keepDisplayAwake ?? false },
+                    set: { on in
+                        Task { await store.writeConfig(key: "keep_display_awake", value: on ? "on" : "off") }
+                    }
+                )
             )
-        )
-        .toggleStyle(.checkbox)
-        .font(Theme.Typography.caption)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .disabled(store.config == nil)
-        .help("While Keep Awake is running, the display stays on as well. "
-            + "Does nothing otherwise, and lets the display sleep again the moment "
-            + "Keep Awake ends or this is unchecked.")
+            .toggleStyle(.checkbox)
+            .font(Theme.Typography.caption)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .disabled(store.config == nil)
+            .help("While Keep Awake is running, the display stays on as well. "
+                + "Does nothing otherwise, and lets the display sleep again the moment "
+                + "Keep Awake ends or this is unchecked.")
+        }
     }
 
     /// Pops the duration list at the pointer, to start a hold or add to one.

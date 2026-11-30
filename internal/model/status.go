@@ -2,6 +2,14 @@ package model
 
 import "time"
 
+// Capabilities name optional daemon behaviours. Clients must not infer support
+// from a version string: an older daemon can accept a request while silently
+// ignoring fields it does not know.
+const (
+	CapabilityKeepAwakeExtend  = "keep_awake_extend"
+	CapabilityKeepDisplayAwake = "keep_display_awake"
+)
+
 // Status is the full daemon snapshot. This is the exact shape emitted by
 // `goguma status --json` and consumed by the menu bar app, so it is a
 // stable public contract: fields may be added, but not renamed or removed
@@ -13,6 +21,10 @@ type Status struct {
 
 	DaemonRunning bool   `json:"daemon_running"`
 	DaemonVersion string `json:"daemon_version,omitempty"`
+
+	// Missing means no optional capabilities, including when an older daemon
+	// is still running after the CLI or app has been upgraded.
+	Capabilities []string `json:"capabilities,omitempty"`
 
 	// Holding is true while sleep is being blocked for at least one job.
 	Holding bool   `json:"holding"`
@@ -72,12 +84,11 @@ type Status struct {
 	// AgentSessions are coding agents observed working while `agent_hooks` is
 	// off, and therefore NOT being held for.
 	//
-	// Always empty when the setting is on, because each of those is a real
-	// hold and appears in Holds instead. Reporting them separately is the
-	// whole point: with the setting off the machine will sleep straight
-	// through a working agent, and the only thing that stops it is the user
-	// deciding to hold it awake. This is what lets a surface say so while
-	// there is still time to act, rather than afterwards.
+	// A sighting remains until that session next reports and opens a real
+	// hold, even if the setting has since been switched on. A session never
+	// appears here and in Holds in the same snapshot. With holding off the
+	// machine will sleep through a working agent unless the user chooses
+	// Keep Awake; this lets a surface say so while there is time to act.
 	AgentSessions []AgentSession `json:"agent_sessions,omitempty"`
 }
 

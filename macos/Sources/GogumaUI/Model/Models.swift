@@ -701,6 +701,9 @@ struct DaemonStatus: Codable, Sendable, Hashable {
     var schemaVersion: Int
     var daemonRunning: Bool
     var daemonVersion: String
+    /// Missing on older daemons: never offer optional requests they might
+    /// silently ignore, such as extending rather than replacing a hold.
+    var capabilities: [String] = []
     var holding: Bool
     var holds: [Hold]
     var nextWake: WGDate?
@@ -736,10 +739,9 @@ struct DaemonStatus: Codable, Sendable, Hashable {
     /// Agents observed working while `agent_hooks` is off, and therefore not
     /// being held for.
     ///
-    /// Always empty when the setting is on, because each of those is a real
-    /// hold and arrives in `holds` instead. Defaults empty so an older daemon,
-    /// which never sends the key, reads as "nothing to report" rather than
-    /// failing to decode.
+    /// A sighting is removed when that session next reports and opens a real
+    /// hold, so it never appears here and in `holds` in the same snapshot.
+    /// Defaults empty for older daemons that never send the key.
     var agentSessions: [AgentSession] = []
 
     enum CodingKeys: String, CodingKey {
@@ -747,6 +749,7 @@ struct DaemonStatus: Codable, Sendable, Hashable {
         case schemaVersion = "schema_version"
         case daemonRunning = "daemon_running"
         case daemonVersion = "daemon_version"
+        case capabilities
         case holding, holds
         case nextWake = "next_wake"
         case nextJob = "next_job"
@@ -770,6 +773,7 @@ struct DaemonStatus: Codable, Sendable, Hashable {
         schemaVersion = c.value(.schemaVersion, 0)
         daemonRunning = c.value(.daemonRunning, true)
         daemonVersion = c.value(.daemonVersion, "")
+        capabilities = c.value(.capabilities, [String]())
         holding = c.value(.holding, false)
         holds = c.value(.holds, [Hold]())
         nextWake = c.optional(.nextWake)

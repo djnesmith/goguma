@@ -110,10 +110,6 @@ func (d *Daemon) StartRun(req ipc.RunStartReq, now time.Time) (ipc.RunStartResp,
 	// Returned empty rather than refused: the hook discards the reply and is
 	// built never to fail its agent, so an error would achieve nothing an
 	// empty response does not.
-	if key != "" && !d.agentHooksEnabled() {
-		d.noteAgentSighting(keyedRunID(key), label, now)
-		return ipc.RunStartResp{}, nil
-	}
 
 	lease := runLease
 	if key != "" {
@@ -133,6 +129,14 @@ func (d *Daemon) StartRun(req ipc.RunStartReq, now time.Time) (ipc.RunStartResp,
 	if key != "" {
 		id := keyedRunID(key)
 		d.mu.Lock()
+		// The gate and renewal share the lock. A report that was already in
+		// flight when holding was switched off must become a sighting, not
+		// renew a hold that the setting change is about to release.
+		if !d.cfg.AgentHooks {
+			d.noteAgentSightingLocked(id, label, now)
+			d.mu.Unlock()
+			return ipc.RunStartResp{}, nil
+		}
 		if h, ok := d.holds[id]; ok {
 			limit := h.openedAt.Add(maxRun)
 			next := now
@@ -140,6 +144,7 @@ func (d *Daemon) StartRun(req ipc.RunStartReq, now time.Time) (ipc.RunStartResp,
 				next = limit
 			}
 			h.fireAt, h.ceiling = next, lease
+			delete(d.agentsSeen, id)
 			d.mu.Unlock()
 			return ipc.RunStartResp{ID: id, Lease: model.Duration(lease)}, nil
 		}
@@ -184,16 +189,30 @@ func (d *Daemon) openRunHold(label, key string, lease time.Duration, now time.Ti
 	}
 
 	d.mu.Lock()
-	// Lost a race with a concurrent open for the same key: keep the one that
-	// is already there, and release this assertion rather than orphaning it.
-	if prev, exists := d.holds[id]; exists {
+	// Taking the assertion can block, so the setting may have changed since
+	// StartRun checked it. Re-check under the insertion lock and hand back
+	// the unused assertion if this report should now only be observed.
+	if key != "" && !d.cfg.AgentHooks {
+		d.noteAgentSightingLocked(id, label, now)
 		d.mu.Unlock()
 		if h.assertion != nil {
 			_ = h.assertion.Release()
 		}
-		return ipc.RunStartResp{ID: id, Lease: model.Duration(prev.ceiling)}, nil
+		return ipc.RunStartResp{}, nil
+	}
+	// Lost a race with a concurrent open for the same key: keep the one that
+	// is already there, and release this assertion rather than orphaning it.
+	if prev, exists := d.holds[id]; exists {
+		delete(d.agentsSeen, id)
+		lease = prev.ceiling
+		d.mu.Unlock()
+		if h.assertion != nil {
+			_ = h.assertion.Release()
+		}
+		return ipc.RunStartResp{ID: id, Lease: model.Duration(lease)}, nil
 	}
 	d.holds[id] = h
+	delete(d.agentsSeen, id)
 	d.mu.Unlock()
 
 	d.syncSleepBlock()
@@ -265,18 +284,17 @@ type agentSighting struct {
 	lastSeen  time.Time
 }
 
-// noteAgentSighting records that an agent reported activity while agent_hooks
-// is off.
+// noteAgentSightingLocked records that an agent reported activity while
+// agent_hooks is off. The caller holds d.mu, so the gate and the report are
+// one operation, rather than a setting read followed by a later insertion.
 //
 // The label is refreshed on every report because a harness can rename a session
 // mid-run, and the newer name is the more useful one to show.
-func (d *Daemon) noteAgentSighting(id, label string, now time.Time) {
+func (d *Daemon) noteAgentSightingLocked(id, label string, now time.Time) {
 	name := strings.TrimSpace(label)
 	if name == "" {
 		name = "agent"
 	}
-	d.mu.Lock()
-	defer d.mu.Unlock()
 	if seen, ok := d.agentsSeen[id]; ok {
 		seen.label, seen.lastSeen = name, now
 		d.agentsSeen[id] = seen
@@ -312,11 +330,23 @@ func (d *Daemon) forgetAgentSighting(id string) {
 func (d *Daemon) agentSessions(now time.Time) []model.AgentSession {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	return d.agentSessionsLocked(now)
+}
+
+// agentSessionsLocked also serves Status, which must read sightings and holds
+// in the same snapshot. The caller holds d.mu.
+func (d *Daemon) agentSessionsLocked(now time.Time) []model.AgentSession {
 	if len(d.agentsSeen) == 0 {
 		return nil
 	}
 	out := make([]model.AgentSession, 0, len(d.agentsSeen))
 	for id, seen := range d.agentsSeen {
+		// The setting is saved before its old holds are released. In that
+		// brief interval an off-state report can already be a sighting;
+		// prefer the still-live hold until the release converts it.
+		if _, held := d.holds[id]; held {
+			continue
+		}
 		if now.Sub(seen.lastSeen) > agentLease {
 			delete(d.agentsSeen, id)
 			continue
@@ -333,14 +363,9 @@ func (d *Daemon) agentSessions(now time.Time) []model.AgentSession {
 	return out
 }
 
-// releaseAgentHolds closes every hold opened by an agent harness.
-//
-// Called when agent_hooks is switched off. Without it a session already
-// holding keeps the machine awake until its lease runs out, up to fifteen
-// minutes after the user asked for that to stop — and during that window
-// `goguma hooks` correctly reports nothing installed while `status` still
-// lists a live agent hold, which is the exact contradiction this whole gate
-// exists to remove.
+// releaseAgentHolds turns every agent hold into a sighting when agent_hooks is
+// switched off. Keeping the original opening and activity times means the
+// agent stays visible without claiming that switching a setting was activity.
 func (d *Daemon) releaseAgentHolds(now time.Time) int {
 	d.mu.Lock()
 	var ids []string
@@ -351,6 +376,14 @@ func (d *Daemon) releaseAgentHolds(now time.Time) int {
 	}
 	for _, id := range ids {
 		if h, ok := d.holds[id]; ok {
+			seen := agentSighting{label: h.job.Name, firstSeen: h.openedAt, lastSeen: h.fireAt}
+			// A report may have arrived after the setting flipped but
+			// before this cleanup acquired the lock. Keep that newer
+			// activity, rather than replacing it with the hold's last one.
+			if prev, ok := d.agentsSeen[id]; ok && prev.lastSeen.After(seen.lastSeen) {
+				seen.label, seen.lastSeen = prev.label, prev.lastSeen
+			}
+			d.agentsSeen[id] = seen
 			d.finishHoldLocked(h, now, model.OutcomeOK)
 		}
 	}

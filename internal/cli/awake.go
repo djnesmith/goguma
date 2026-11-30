@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -46,6 +47,18 @@ forgotten if the background service restarts, and it is never recorded as a job 
 		want, extend, err := parseAwakeArg(strings.Join(positional, " "))
 		if err != nil {
 			return err
+		}
+
+		// Old daemons silently ignore Extend and replace the window instead,
+		// which can shorten a long hold. Refuse before sending that request.
+		if extend {
+			st, err := fetchStatus(ctx)
+			if err != nil {
+				return err
+			}
+			if !slices.Contains(st.Capabilities, model.CapabilityKeepAwakeExtend) {
+				return fmt.Errorf("the background service does not support adding time; restart it with the updated daemon before using 'goguma awake +30m'")
+			}
 		}
 
 		var resp ipc.KeepAwakeResp
