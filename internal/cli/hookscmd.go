@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/junnam586/goguma/internal/agenthooks"
+	"github.com/junnam586/goguma/internal/config"
 	"github.com/junnam586/goguma/internal/ipc"
 )
 
@@ -45,8 +46,10 @@ lapses by itself rather than being left on. The safety cutouts still apply.
 What it writes is one command per event in that agent's own configuration file,
 alongside whatever is already there. Your existing hooks are kept, a copy of the
 file is made first, and if the result does not parse the original goes back.
-'goguma hooks remove' takes out what it added and nothing else, and the
-background service leaves them out until 'goguma hooks install' puts them back.
+'goguma hooks remove' takes out what it added and nothing else. Name agents to
+leave only those out; with no names it opts out every known agent, including
+ones not installed yet. The background service leaves them out until 'goguma
+hooks install' puts them back; installing one agent clears only its opt-out.
 
 Nothing here is recorded as a job run.`,
 	Run: func(ctx *Context, args []string) error {
@@ -173,10 +176,18 @@ func hooksStatus(ctx *Context, binDir string) error {
 	}
 
 	r.Blank()
-	if _, err := os.Stat(ctx.Layout.HooksOptOut()); err == nil {
-		r.Printf("  %s\n", r.Muted(
-			"taken out by 'goguma hooks remove'; the background service will leave them out. "+
-				"Put them back with: "+r.Accent("goguma hooks install")))
+	optedOut, err := config.LoadHookOptOuts(ctx.Layout.HooksOptOut(), agenthooks.SortedIDs())
+	if err != nil {
+		return fmt.Errorf("reading agent hook opt-outs: %w", err)
+	}
+	for _, id := range agenthooks.SortedIDs() {
+		if optedOut[id] {
+			r.Printf("  %s\n", r.Muted(id+
+				": taken out by 'goguma hooks remove'; the background service will leave it out. "+
+				"Put it back with: "+r.Accent("goguma hooks install "+id)))
+		}
+	}
+	if len(optedOut) > 0 {
 		r.Blank()
 	}
 	switch {
@@ -193,6 +204,13 @@ func hooksStatus(ctx *Context, binDir string) error {
 func hooksApply(ctx *Context, chosen []agenthooks.Harness, binDir string, remove bool) error {
 	r := ctx.Out
 	sym := r.Sym()
+
+	// Read before editing any harness configs. In particular, expand the old
+	// global marker to every known id before clearing only the chosen ones.
+	optedOut, err := config.LoadHookOptOuts(ctx.Layout.HooksOptOut(), agenthooks.SortedIDs())
+	if err != nil {
+		return fmt.Errorf("reading agent hook opt-outs: %w", err)
+	}
 
 	var touched, skipped int
 	for _, h := range chosen {
@@ -224,19 +242,18 @@ func hooksApply(ctx *Context, chosen []agenthooks.Harness, binDir string, remove
 		}
 	}
 
-	// Record the removal, or clear the record on install.
-	//
-	// The daemon reinstalls the hooks on every start — they are the signal, and
-	// `agent_hooks` only decides whether that signal opens a hold — so without
-	// this marker `hooks remove` would be quietly undone at the next login.
-	optOut := ctx.Layout.HooksOptOut()
-	if remove {
-		if err := os.WriteFile(optOut, []byte("removed by goguma hooks remove\n"), 0o600); err != nil {
-			r.Printf("  %s\n", r.Warn(
-				"couldn't record the removal, so the background service may put these back: "+err.Error()))
+	// The daemon reinstalls hooks on every start, so remember exactly which
+	// harnesses were removed. A targeted install must not undo another
+	// harness's opt-out, even when that harness is not installed here yet.
+	for _, h := range chosen {
+		if remove {
+			optedOut[h.ID] = true
+		} else {
+			delete(optedOut, h.ID)
 		}
-	} else if err := os.Remove(optOut); err != nil && !os.IsNotExist(err) {
-		r.Printf("  %s\n", r.Warn("couldn't clear the opt-out marker: "+err.Error()))
+	}
+	if err := config.SaveHookOptOuts(ctx.Layout.HooksOptOut(), optedOut); err != nil {
+		return fmt.Errorf("recording agent hook opt-outs: %w", err)
 	}
 
 	r.Blank()

@@ -203,3 +203,27 @@ func TestOptOutMarkerStopsTheReconcile(t *testing.T) {
 		t.Fatal("nothing was installed after the opt-out was cleared")
 	}
 }
+
+func TestPerHarnessOptOutLeavesOtherAgentsRepairable(t *testing.T) {
+	path := withFakeHome(t, `{}`)
+	cursorDir := filepath.Join(os.Getenv("HOME"), ".cursor")
+	if err := os.MkdirAll(cursorDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	d := testDaemon(t)
+	if err := config.SaveHookOptOuts(d.store.Layout().HooksOptOut(), map[string]bool{"claude-code": true}); err != nil {
+		t.Fatal(err)
+	}
+	d.reconcileAgentHooks(config.Default())
+	if mine, _ := gogumaEntries(t, path); mine != 0 {
+		t.Fatalf("Claude Code got %d hooks despite its opt-out", mine)
+	}
+	for _, h := range agenthooks.Harnesses {
+		if h.ID == "cursor" {
+			st := agenthooks.Inspect(h, gogumaBinDir())
+			if st.Err != nil || !st.Installed || st.Stale {
+				t.Fatalf("another harness's opt-out blocked Cursor repair: %+v", st)
+			}
+		}
+	}
+}

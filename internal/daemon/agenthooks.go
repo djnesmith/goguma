@@ -22,12 +22,17 @@ func (d *Daemon) reconcileAgentHooks(cfg config.Config) {
 	if binDir == "" {
 		return
 	}
-	// Somebody ran `goguma hooks remove`. Reinstalling here would undo it at
-	// the next login and make that command a no-op with a success message.
-	if _, err := os.Stat(d.store.Layout().HooksOptOut()); err == nil {
+	// A removal applies only to the named harnesses. Reading failures must
+	// not accidentally undo a removal by treating the record as absent.
+	optedOut, err := config.LoadHookOptOuts(d.store.Layout().HooksOptOut(), agenthooks.SortedIDs())
+	if err != nil {
+		d.log.Warn("couldn't read agent hook opt-outs", "err", err)
 		return
 	}
 	for _, h := range agenthooks.Harnesses {
+		if optedOut[h.ID] {
+			continue
+		}
 		if !h.Present() {
 			continue
 		}
