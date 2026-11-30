@@ -26,7 +26,7 @@ Removes the GitHub star ask, the author's LinkedIn credit and the mailing-list s
 
 ## 3. Agents observed, not held, when `agent_hooks` is off
 
-With `agent_hooks` off the hooks stay installed; agent sessions show in `status` as `agent_sessions` and the popover says "N agents are working · the Mac will still sleep". No hold is opened. `goguma hooks remove` is remembered in `hooks-opted-out` in the state dir.
+With `agent_hooks` off the hooks stay installed; agent sessions show in `status` as `agent_sessions` and the popover says "N agents are working · the Mac will still sleep". No hold is opened. Turning holding off converts current holds to sightings without resetting activity times. The gate shares the hold lock, and opening or renewing a hold removes the matching sighting in the same operation.
 
 - Commits: `054fc63`, `7363f8b`, `1796c6e`
 - Files: `internal/daemon/runhold.go`, `agenthooks.go`, `setconfig.go`, `internal/model/status.go`, `internal/cli/hookscmd.go`, `internal/paths/paths.go`, `macos/Sources/GogumaUI/Model/Models.swift`, `PopoverView.swift`
@@ -69,7 +69,7 @@ The empty-list ice scene draws at display rate instead of 8x, and pauses when no
 Settings > General > "Open goguma when I log in", via `SMAppService.mainApp`. Shows the live state, not a stored bool. General is a new tab, reachable even when the daemon is down.
 
 - Commits: `473ca7f`
-- Files: `SettingsWindowView.swift`
+- Files: `SettingsWindowView.swift`, `macos/Sources/GogumaUI/App/LoginItem.swift`
 - Check: turn it on; System Settings > General > Login Items lists goguma.
 
 ## 9. Real SDK version in the app binary
@@ -108,7 +108,22 @@ Popover checkbox "Keep the screen awake too" (setting `keep_display_awake`, off 
 
 `goguma awake +30m` adds to the current window (or starts one from now); plain `goguma awake 30m` still replaces it. The total is clamped to 12h from now, and the CLI says so. While Keep Awake runs, a "+" button beside Stop pops the same duration list as Keep Awake (`keepAwakeChoices`), each item adding that much (up to 12h). The Stop button shows a steady countdown: 15pt monospaced digits in a fixed width, coloured `awakeCountdown`: the menu bar's holding hue (`holdingInk`), shaded per appearance to reach 4.5:1 on the button (light `#8E4D16`, dark `#E7A062`). Sent as `extend` on the `keep_awake` request; `status --json` is unchanged.
 
-- Commits: the one that adds this entry (`git log -S ExtendKeepAwake --oneline`)
+- Commits: `0afe24a`
 - Files: `internal/daemon/keepawake.go`, `handlers.go`, `internal/ipc/protocol.go`, `internal/cli/awake.go`, `awake_test.go`, `macos/Sources/GogumaUI/Model/Models.swift`, `IPC/DaemonClient.swift`, `Views/PopoverView.swift`, `Theme.swift`
-- Restart the daemon after installing: an old daemon ignores `extend`, so `+30m` replaces the window instead. If launchd then refuses the new binary (`last exit reason = OS_REASON_CODESIGNING` in `launchctl print gui/$UID/glass.goguma.daemon`), `launchctl bootout` and `bootstrap` the agent plist again.
+- Restart the daemon after installing to enable add time: an older daemon does not advertise support, so the app hides "+" and the CLI refuses `+30m` rather than risking a shorter window.
 - Check: `go test ./internal/daemon/ -run TestExtendKeepAwake` and `go test ./internal/cli/ -run TestParseAwakeArg`. By hand: `goguma awake 1m`, then `goguma awake +2m`; `goguma status --json` shows `keep_awake_until` 3m from the first call. In the popover, "+" lists the same durations as Keep Awake, prefixed "+", and picking one moves the deadline by that much; the countdown ticks without the button or the digits moving.
+
+## 14. Optional controls follow daemon capabilities
+
+Status adds a `capabilities` list without changing the schema version or any existing fields. `keep_awake_extend` permits add time; `keep_display_awake` permits the screen-awake checkbox. The app hides both unless the connected daemon advertises the corresponding capability. Missing capabilities mean no support, including when an old daemon is still running after upgrading the app. The CLI checks before sending an extend request.
+
+- Files: `internal/model/status.go`, `internal/daemon/handlers.go`, `internal/cli/awake.go`, `macos/Sources/GogumaUI/Model/Models.swift`, `Views/PopoverView.swift`
+- Check: `go test ./internal/daemon/ ./internal/cli/` covers advertised capabilities and refusal without sending keep-awake to an old daemon. With an older daemon, neither control appears; with this daemon, both appear. Plain start/stop still work with either daemon.
+
+## 15. Hook removals are remembered per harness
+
+`hooks remove claude-code` opts out only Claude Code. `hooks install cursor` clears only Cursor's opt-out, leaving Claude Code out on the next daemon start. Bare remove opts out every known harness, including ones not installed yet. The old global `hooks-opted-out` marker means all harnesses opted out and is migrated to a JSON list on the next install/remove.
+
+- Files: `internal/cli/hookscmd.go`, `internal/daemon/agenthooks.go`, `internal/config/hookoptout.go`, `internal/paths/paths.go`
+- Check: `go test ./internal/config/ ./internal/cli/ ./internal/daemon/` covers targeted remove/install, bare remove, legacy migration and selective daemon repair. Removing one harness must not stop repair of another.
+

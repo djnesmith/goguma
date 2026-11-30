@@ -59,8 +59,11 @@ goguma hooks remove                   # stop listening too, and stay out
 ```
 
 The switch is in the app's settings too, under "Keep coding agents running with
-the lid shut". `goguma hooks install` and `goguma hooks remove` do the same
-thing to one agent at a time, if you want only some of them.
+the lid shut". Name an agent to change only that one, for example `goguma hooks
+remove claude-code`. Its opt-out survives daemon restarts and installing another
+agent's hooks. `goguma hooks install claude-code` clears only that opt-out;
+bare `hooks remove` opts out all known harnesses, even ones not installed yet.
+Old global opt-out markers are treated as all harnesses opted out.
 
 | Harness | Configured in | Events used |
 |---|---|---|
@@ -81,6 +84,11 @@ releases in twenty seconds.
 **Each session holds separately.** Two editors open is ordinary, and the one
 that finishes first must not sleep the machine under the one still going. The
 hold is keyed by the session id the harness reports, so it doesn't.
+
+**Switching holding off keeps working agents visible.** Existing holds become
+sightings with their original start and latest activity times. A report racing
+with the switch cannot reopen a hold. After holding is switched back on, the
+next report opens a real hold and removes that session's sighting together.
 
 **A crashed agent cannot strand the hold.** The stop event is the ordinary path,
 and a harness killed outright never fires it. So the hold is leased: fifteen

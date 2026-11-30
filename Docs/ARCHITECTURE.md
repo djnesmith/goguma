@@ -380,8 +380,16 @@ changes. An agent installed a month after goguma is set up without anyone
 remembering to. Turning the setting off does not take the configuration back
 out: the hooks are the signal, and the setting only decides whether that signal
 opens a hold, so switching off leaves agents reporting and shows them without
-holding. `goguma hooks remove` is the way out, and it writes a marker the
-reconcile honours so it is not undone at the next start.
+holding. The setting check, keyed renewal/insertion and sighting removal share
+the daemon lock. Switching off converts released holds to sightings without
+resetting their activity times. Status snapshots both lists under one lock, so
+a session cannot appear twice during that transition.
+
+`goguma hooks remove` is the way out: its `hooks-opted-out` file is a JSON list
+of harness ids the reconcile skips. Targeted install/remove changes only the
+named harnesses; bare remove opts out every known harness, even absent ones.
+The old plain-text marker is read as all harnesses opted out and converted to
+the list on the next install/remove.
 
 ---
 

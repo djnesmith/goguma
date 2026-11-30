@@ -317,9 +317,12 @@ for its history); and Keep Awake, Skip next wake, Let it sleep now,
 Pause/Resume, Jobs, Settings, Quit. Under them, "Keep the screen awake too" (off
 by default, `keep_display_awake`) also keeps the display on while a Keep Awake
 runs, and applies the moment it is flipped.
+The "+" (add time) button and screen-awake checkbox appear only when the
+connected daemon advertises support in status; older daemons hide both.
 
-**Settings is tabbed.** Five groups, one on screen at a time, selected by a
-drawn bar rather than a `Picker(.segmented)`: the segmented control brings
+**Settings is tabbed.** Six groups, including General with "Open goguma when I
+log in", one on screen at a time, selected by a drawn bar rather than a
+`Picker(.segmented)`: the segmented control brings
 AppKit's greys and radii, and one control in the system palette on goguma's
 surface reads as part of a different application. The pane was a single column
 of everything until it reached 1266pt against roughly 1000pt of laptop, at which
