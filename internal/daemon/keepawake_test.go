@@ -40,6 +40,7 @@ type fakePlatform struct {
 	powerOnWhy  string
 	external    bool
 	externalErr error
+	announced   int
 }
 
 func (p *fakePlatform) Name() string { return "fake" }
@@ -85,6 +86,8 @@ func (p *fakePlatform) LastWakeAt() (time.Time, error) {
 func (p *fakePlatform) ExternalDisplay() (bool, error) {
 	return p.external, p.externalErr
 }
+
+func (p *fakePlatform) AnnounceHolds() { p.announced++ }
 
 func (p *fakePlatform) PowerOnRunsJobs() (bool, string) {
 	return p.powerOnOK, p.powerOnWhy

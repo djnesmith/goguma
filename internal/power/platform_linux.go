@@ -727,6 +727,9 @@ func (p *linuxPlatform) SleepNow() error {
 // ExternalDisplay is not read here, so a closed lid is never slept on Linux.
 func (p *linuxPlatform) ExternalDisplay() (bool, error) { return false, ErrUnsupported }
 
+// AnnounceHolds has no listener here: there is no menu bar app.
+func (p *linuxPlatform) AnnounceHolds() {}
+
 // UserIdle has no portable source here.
 //
 // X11 has XScreenSaver, Wayland has nothing standard, and a headless server

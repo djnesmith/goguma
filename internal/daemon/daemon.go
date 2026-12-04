@@ -95,7 +95,11 @@ type Daemon struct {
 	// holdsEndedAt is when the last open hold closed; zero means nothing
 	// pending. See maybeSleepClosedLid.
 	holdsEndedAt time.Time
-	lastState    power.State
+
+	// announced is the set of holds last announced to the menu bar app.
+	announceMu sync.Mutex
+	announced  string
+	lastState  power.State
 
 	// runSeq numbers `goguma run` holds so two concurrent wrapped commands get
 	// separate entries in the hold map rather than one releasing the other.
@@ -772,11 +776,29 @@ func (d *Daemon) finishHoldLocked(h *hold, now time.Time, outcome model.Outcome)
 	}
 }
 
+// announceHolds tells the menu bar app when a hold opened, closed or was
+// replaced. A command-line hold otherwise showed only at its next poll, up to
+// 30 seconds late. ids are the holds' ids with their open times, so an
+// extended or replaced keep-awake counts as a change.
+func (d *Daemon) announceHolds(ids []string) {
+	sort.Strings(ids)
+	set := strings.Join(ids, ",")
+	d.announceMu.Lock()
+	defer d.announceMu.Unlock()
+	if set == d.announced {
+		return
+	}
+	d.announced = set
+	d.plat.AnnounceHolds()
+}
+
 // syncSleepBlock pushes the aggregate blocked state to the helper.
 //
 // The helper is a dumb switch: it is told "blocked" or "not blocked" and
 // knows nothing about which jobs are responsible. Aggregating here keeps all
 // reference counting in the unprivileged tier.
+//
+// It also announces hold changes to the menu bar app; see announceHolds.
 func (d *Daemon) syncSleepBlock() {
 	d.mu.RLock()
 	// Any hold blocks sleep, paused or not. Pause stops job wakes and
@@ -787,12 +809,14 @@ func (d *Daemon) syncSleepBlock() {
 	// while affirmatively telling the helper "not blocked": the lid closes,
 	// the machine sleeps, and the upload the user asked to protect dies.
 	want := len(d.holds) > 0
-	var names []string
+	var names, ids []string
 	for _, h := range d.holds {
 		names = append(names, h.job.Name)
+		ids = append(ids, fmt.Sprintf("%s@%d", h.job.ID, h.openedAt.UnixNano()))
 	}
 	d.mu.RUnlock()
 
+	d.announceHolds(ids)
 	sort.Strings(names)
 	reason := "idle"
 	if len(names) > 0 {

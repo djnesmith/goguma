@@ -69,6 +69,10 @@ type Platform interface {
 	// is online. A Mac with its lid closed on one is in use.
 	ExternalDisplay() (bool, error)
 
+	// AnnounceHolds tells other processes that goguma's holds changed, so the
+	// menu bar app refreshes now instead of at its next poll.
+	AnnounceHolds()
+
 	// PowerOnRunsJobs reports whether booting this machine from off would
 	// actually get scheduled jobs run, and if not, why not.
 	//
@@ -101,6 +105,9 @@ type Platform interface {
 	// "someone may be there" rather than as zero.
 	UserIdle() (time.Duration, error)
 }
+
+// HoldsChanged is the Darwin notification AnnounceHolds posts.
+const HoldsChanged = "glass.goguma.holds"
 
 // ErrUnsupported is returned by Platform operations a system cannot perform.
 var ErrUnsupported = errors.New("not supported on this platform")

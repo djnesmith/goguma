@@ -370,21 +370,25 @@ struct PopoverView: View {
             return text
         case .holding:
             guard let hold = store.status?.primaryHold else { return nil }
+            // The headline names one hold. Every branch counts the others, or a
+            // `goguma run` started during Keep Awake is not in the menu at all.
+            let others = (store.status?.holds.count ?? 1) - 1
+            let more = others > 0 ? " · +\(others) more" : ""
             // A manual hold has no job to detect, so every phrase below is
             // false for it: "waiting for the job to appear" describes a job
             // that does not exist and will never arrive.
             if hold.isManual {
                 guard let until = store.status?.keepAwakeUntil.meaningful else {
-                    return "You asked for this."
+                    return more.isEmpty ? "You asked for this." : "You asked for this\(more)"
                 }
-                return "Until \(Format.clock(until))."
+                return more.isEmpty ? "Until \(Format.clock(until))." : "Until \(Format.clock(until))\(more)"
             }
             // A wrapped command is running by definition: goguma started it.
             // It is not waiting to appear, it was never going to be found in
             // the process table, and its deadline is a renewing lease rather
             // than a ceiling worth counting down.
             if hold.isWrappedCommand {
-                return "Until it finishes"
+                return "Until it finishes\(more)"
             }
             var parts: [String] = []
             // Wake-only jobs are never observed, so "waiting for the job to
@@ -398,10 +402,7 @@ struct PopoverView: View {
             if let remaining = hold.remaining(at: store.now), remaining.seconds > 0 {
                 parts.append("ceiling in \(remaining.displayString)")
             }
-            if store.status?.holds.count ?? 0 > 1 {
-                parts.append("+\((store.status?.holds.count ?? 1) - 1) more")
-            }
-            return parts.joined(separator: " · ")
+            return parts.joined(separator: " · ") + more
         case .idle:
             if store.status?.sleepBlocked == true {
                 return "Sleep is still blocked, releasing shortly."

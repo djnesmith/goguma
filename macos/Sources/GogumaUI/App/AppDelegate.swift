@@ -1,4 +1,5 @@
 import AppKit
+import notify
 import SwiftUI
 
 /// Application shell.
@@ -26,6 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         installMenuBarItem()
         store.startPolling()
         observeWake()
+        observeHolds()
 
         // Build the main window now, so the first click on Jobs or Settings
         // does not pay for it. See WindowCoordinator.prewarm.
@@ -93,6 +95,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 // being recovered from.
                 try? await Task.sleep(for: .milliseconds(800))
                 await self.store.refresh()
+            }
+        }
+    }
+
+    /// Refreshes when the daemon says its holds changed.
+    ///
+    /// A hold opened from the command line, `goguma awake` or `goguma run`,
+    /// otherwise reached the menu bar only at the next idle poll, up to thirty
+    /// seconds late. Mirrors `power.HoldsChanged`. The poll stays as the
+    /// fallback for a daemon that does not post.
+    private func observeHolds() {
+        var token: Int32 = 0
+        notify_register_dispatch("glass.goguma.holds", &token, .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                Task { await self.store.refresh() }
             }
         }
     }

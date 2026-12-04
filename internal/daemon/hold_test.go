@@ -19,7 +19,7 @@ func testDaemon(t *testing.T) *Daemon {
 	if err := layout.EnsureDirs(); err != nil {
 		t.Fatal(err)
 	}
-	d := New("test", slog.New(slog.NewTextHandler(io.Discard, nil)), store.New(layout), nil)
+	d := New("test", slog.New(slog.NewTextHandler(io.Discard, nil)), store.New(layout), &fakePlatform{})
 	d.cfg = config.Default()
 	// Run records and event lines are persisted off the control path; wait
 	// for them before the TempDir cleanup, or a straggling writer races the

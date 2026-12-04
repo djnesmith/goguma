@@ -3,6 +3,7 @@ package power
 /*
 #cgo LDFLAGS: -framework IOKit -framework CoreFoundation -framework CoreGraphics
 #include <stdlib.h>
+#include <notify.h>
 #include <CoreGraphics/CoreGraphics.h>
 #include <IOKit/IOKitLib.h>
 #include <IOKit/pwr_mgt/IOPMLib.h>
@@ -350,6 +351,12 @@ func (p *darwinPlatform) ExternalDisplay() (bool, error) {
 	default:
 		return false, errors.New("CGGetOnlineDisplayList failed")
 	}
+}
+
+func (p *darwinPlatform) AnnounceHolds() {
+	name := C.CString(HoldsChanged)
+	defer C.free(unsafe.Pointer(name))
+	C.notify_post(name)
 }
 
 // UserIdle reads HIDIdleTime, which is nanoseconds since the last keyboard or
