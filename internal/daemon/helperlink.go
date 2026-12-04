@@ -42,6 +42,8 @@ type helperLink struct {
 	scheduledKind bool // UseWakeOrPowerOn for scheduledAt
 	cancelPending bool // a cancel was issued and has not been confirmed
 	lastPush      time.Time
+	// lastPushed is the sleep-block state the helper accepted at lastPush.
+	lastPushed bool
 	// wantFull asks the next reconcile to refresh the version and re-assert
 	// the wake schedule, not just the sleep block.
 	wantFull bool
@@ -145,7 +147,7 @@ func (h *helperLink) reconcile() {
 		return
 	}
 	h.mu.Lock()
-	h.lastPush = time.Now()
+	h.lastPush, h.lastPushed = time.Now(), want
 	h.mu.Unlock()
 
 	// A cancel that failed is retried here, the same way a lost schedule is
@@ -245,10 +247,18 @@ func (h *helperLink) SetBlocked(blocked bool, reason string) error {
 	}, nil)
 	if err == nil {
 		h.mu.Lock()
-		h.lastPush = time.Now()
+		h.lastPush, h.lastPushed = time.Now(), blocked
 		h.mu.Unlock()
 	}
 	return err
+}
+
+// UnblockedSince reports whether the helper has accepted "not blocked" at or
+// after t.
+func (h *helperLink) UnblockedSince(t time.Time) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return !h.lastPushed && !h.lastPush.Before(t)
 }
 
 // ScheduleWake asks the helper to register an OS wake.

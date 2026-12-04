@@ -92,6 +92,9 @@ type Daemon struct {
 	// it; zero means nothing pending. See sleepback.go.
 	sleepBackAt  time.Time
 	sleepBackJob string
+	// holdsEndedAt is when the last open hold closed; zero means nothing
+	// pending. See maybeSleepClosedLid.
+	holdsEndedAt time.Time
 	lastState    power.State
 
 	// runSeq numbers `goguma run` holds so two concurrent wrapped commands get
@@ -374,6 +377,7 @@ func (d *Daemon) tick(ctx context.Context, now time.Time) {
 	d.enforceCeilings(now, cfg)
 	d.syncSleepBlock()
 	d.maybeSleepBack(now, cfg)
+	d.maybeSleepClosedLid()
 	if !paused {
 		d.scheduleNextWake(now, cfg)
 	}
@@ -688,6 +692,7 @@ func (d *Daemon) finishHoldLocked(h *hold, now time.Time, outcome model.Outcome)
 	// sleep the machine when the second finishes, not when the first does.
 	if len(d.holds) == 0 {
 		d.armSleepBack(h, now, outcome)
+		d.holdsEndedAt = now
 	}
 
 	// A manual keep-awake window is not a job execution, and stops here.

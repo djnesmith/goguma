@@ -258,6 +258,13 @@ could suspend a backup mid-write. It also needs every hold closed and nobody at
 the keyboard for two minutes. Turn it off with
 `goguma config set sleep_after_wake off`.
 
+A closed lid is different. macOS sleeps a Mac at the moment its lid closes, but
+not when goguma was holding sleep off at that moment, and it never checks
+again. So when goguma's last hold of any kind ends with the lid closed, it puts
+the Mac to sleep, the way closing the lid would have. That includes a window
+that ended on a guess, and it ignores `sleep_after_wake`. It does not if an
+external display is attached, since that is a Mac in use.
+
 goguma installs one small program that runs as root, because blocking sleep and
 setting a wake alarm both need it. [security](SECURITY.md) says what that
 program is allowed to do, who can reach it, and what the rest of it reads.

@@ -38,6 +38,8 @@ type fakePlatform struct {
 	lastWakeErr error
 	powerOnOK   bool
 	powerOnWhy  string
+	external    bool
+	externalErr error
 }
 
 func (p *fakePlatform) Name() string { return "fake" }
@@ -78,6 +80,10 @@ func (p *fakePlatform) UserIdle() (time.Duration, error) {
 
 func (p *fakePlatform) LastWakeAt() (time.Time, error) {
 	return p.lastWake, p.lastWakeErr
+}
+
+func (p *fakePlatform) ExternalDisplay() (bool, error) {
+	return p.external, p.externalErr
 }
 
 func (p *fakePlatform) PowerOnRunsJobs() (bool, string) {

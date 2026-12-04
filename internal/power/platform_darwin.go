@@ -1,8 +1,9 @@
 package power
 
 /*
-#cgo LDFLAGS: -framework IOKit -framework CoreFoundation
+#cgo LDFLAGS: -framework IOKit -framework CoreFoundation -framework CoreGraphics
 #include <stdlib.h>
+#include <CoreGraphics/CoreGraphics.h>
 #include <IOKit/IOKitLib.h>
 #include <IOKit/pwr_mgt/IOPMLib.h>
 #include <CoreFoundation/CoreFoundation.h>
@@ -46,8 +47,10 @@ int wg_release_assert(unsigned int id) {
 
 // wg_lid_closed reads AppleClamshellState from IOPMrootDomain.
 // Returns 1 closed, 0 open, -1 unknown (desktop Macs have no clamshell key).
+// Found by class, not by path: the path differs by Mac, and on Apple silicon
+// it is IOService:/AppleARMPE/IOPMrootDomain.
 int wg_lid_closed(void) {
-    io_registry_entry_t root = IORegistryEntryFromPath(0, "IOService:/IOResources/IOPMrootDomain");
+    io_service_t root = IOServiceGetMatchingService(0, IOServiceMatching("IOPMrootDomain"));
     if (root == MACH_PORT_NULL) return -1;
     CFTypeRef v = IORegistryEntryCreateCFProperty(root, CFSTR("AppleClamshellState"),
                                                   kCFAllocatorDefault, 0);
@@ -60,12 +63,25 @@ int wg_lid_closed(void) {
     CFRelease(v);
     return result;
 }
+
+// wg_external_display returns 1 if an online display is not built in, 0 if
+// none is, -1 if the list cannot be read.
+int wg_external_display(void) {
+    CGDirectDisplayID ids[32];
+    uint32_t n = 0;
+    if (CGGetOnlineDisplayList(32, ids, &n) != kCGErrorSuccess) return -1;
+    for (uint32_t i = 0; i < n; i++) {
+        if (!CGDisplayIsBuiltin(ids[i])) return 1;
+    }
+    return 0;
+}
 */
 import "C"
 
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"os/exec"
 	"regexp"
@@ -151,19 +167,21 @@ func (p *darwinPlatform) HoldDisplaySleep(reason string) (IdleAssertion, error) 
 	return &darwinAssertion{id: id}, nil
 }
 
+// lidReading is 1 closed, 0 open, -1 unknown.
+func lidReading() int { return int(C.wg_lid_closed()) }
+
 func (p *darwinPlatform) ReadState() (State, error) {
 	st := State{}
 
-	switch C.wg_lid_closed() {
+	switch lidReading() {
 	case 1:
 		st.LidClosed = true
 	case 0:
 		st.LidClosed = false
 	default:
-		// No clamshell sensor: a desktop, or an external-display setup where
-		// the key is absent. Lid-closed is the risky state, so reporting
-		// "open" here is the safe default; it only means the lid-gated
-		// cutouts stay armed rather than being skipped.
+		// No clamshell sensor: a desktop. Reported as open, which also turns
+		// off everything gated on a closed lid (the cutouts, the closed-lid
+		// sleep), so a laptop that reads this has those silently off.
 		st.LidClosed = false
 	}
 
@@ -321,6 +339,17 @@ func (p *darwinPlatform) SleepNow() error {
 		return fmt.Errorf("pmset sleepnow: %w (%s)", err, strings.TrimSpace(string(out)))
 	}
 	return nil
+}
+
+func (p *darwinPlatform) ExternalDisplay() (bool, error) {
+	switch C.wg_external_display() {
+	case 1:
+		return true, nil
+	case 0:
+		return false, nil
+	default:
+		return false, errors.New("CGGetOnlineDisplayList failed")
+	}
 }
 
 // UserIdle reads HIDIdleTime, which is nanoseconds since the last keyboard or

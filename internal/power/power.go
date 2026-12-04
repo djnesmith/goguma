@@ -65,6 +65,10 @@ type Platform interface {
 	// one. So the only thing in a position to undo a goguma wake is goguma.
 	SleepNow() error
 
+	// ExternalDisplay reports whether a display other than the built-in one
+	// is online. A Mac with its lid closed on one is in use.
+	ExternalDisplay() (bool, error)
+
 	// PowerOnRunsJobs reports whether booting this machine from off would
 	// actually get scheduled jobs run, and if not, why not.
 	//

@@ -185,6 +185,68 @@ func (d *Daemon) maybeSleepBack(now time.Time, cfg config.Config) {
 		"job", job, "idle", idle)
 }
 
+// maybeSleepClosedLid sleeps the machine when goguma's last hold ended with
+// the lid closed.
+//
+// macOS checks the lid only when it closes. A lid closed while goguma held
+// sleep off found sleep disabled, and lifting `disablesleep` afterwards does
+// not make macOS look again, so the machine stays up until the battery is
+// flat. This does what macOS would have done at the close.
+//
+// A closed lid with an external display is a Mac in use, so that case is left
+// alone, and so is a display list that cannot be read. It waits for the helper
+// to confirm the sleep block is off, since the block is what keeps the machine
+// up.
+func (d *Daemon) maybeSleepClosedLid() {
+	if !d.closedLidSleepDue(false) {
+		return
+	}
+	// Read outside d.mu: it talks to the window server.
+	external, err := d.plat.ExternalDisplay()
+	if err != nil || external {
+		d.mu.Lock()
+		d.holdsEndedAt = time.Time{}
+		d.mu.Unlock()
+		d.log.Info("holds ended with the lid closed; leaving the machine awake",
+			"external_display", external, "err", err)
+		return
+	}
+	if !d.closedLidSleepDue(true) {
+		return
+	}
+	if err := d.plat.SleepNow(); err != nil {
+		d.log.Warn("couldn't sleep the machine after holds ended with the lid closed", "err", err)
+		return
+	}
+	d.log.Info("holds ended with the lid closed; put the machine to sleep")
+}
+
+// closedLidSleepDue reports whether a closed-lid sleep is due. With take set
+// it also clears it, so it fires once. A pending one that can no longer fire
+// is dropped either way.
+func (d *Daemon) closedLidSleepDue(take bool) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	ended := d.holdsEndedAt
+	if ended.IsZero() || !d.helper.UnblockedSince(ended) {
+		return false
+	}
+	if len(d.holds) > 0 {
+		d.holdsEndedAt = time.Time{}
+		return false
+	}
+	if !d.lastState.LidClosed {
+		d.holdsEndedAt = time.Time{}
+		d.log.Info("holds ended with the lid open; leaving sleep to macOS")
+		return false
+	}
+	if take {
+		d.holdsEndedAt = time.Time{}
+		d.disarmSleepBack()
+	}
+	return true
+}
+
 // wakeIsRecent is how close the kernel's last-wake time must be to a window
 // opening for the window to count as following that wake.
 //
